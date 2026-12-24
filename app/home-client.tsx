@@ -236,7 +236,7 @@ export default function HomeClient() {
     socketInstance.on("session:expired", () => {
       if (inRoomRef.current) {
         resetLocalRoomState();
-        setError("This room has closed. Create or join a new one.");
+        setError("You are no longer in this room, or it has closed. Create or join a room.");
       }
     });
 
@@ -256,6 +256,11 @@ export default function HomeClient() {
       setReveal(null);
       setSelectedRoleId("");
       setMyRoleId(null);
+    });
+
+    socketInstance.on("room:kicked", () => {
+      resetLocalRoomState();
+      setError("The host removed you from the room.");
     });
 
     socketInstance.on("room:left", () => {
@@ -397,6 +402,13 @@ export default function HomeClient() {
     }
     socket.emit("room:reset", { code: room.code });
     setReveal(null);
+  };
+
+  const kickPlayer = (player: RoomPlayer) => {
+    if (!socket || !room || !window.confirm(`Remove ${player.name} from the room?`)) {
+      return;
+    }
+    socket.emit("room:kick", { code: room.code, playerId: player.id });
   };
 
   const leaveRoom = () => {
@@ -570,6 +582,15 @@ export default function HomeClient() {
                           <span className="rounded-full border border-ink/20 bg-white px-2 py-0.5 text-xs font-semibold text-ink">
                             You
                           </span>
+                        ) : null}
+                        {isOwner && player.id !== playerId ? (
+                          <button
+                            onClick={() => kickPlayer(player)}
+                            aria-label={`Remove ${player.name}`}
+                            className="ml-auto rounded-full border border-ember/40 bg-white px-3 py-1.5 text-xs font-semibold text-ember"
+                          >
+                            Remove
+                          </button>
                         ) : null}
                       </div>
                       <p className="text-xs text-ink/60">

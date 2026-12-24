@@ -7,7 +7,7 @@ information each role should know.
 ## Features
 
 - Real-time rooms with Socket.IO
-- Host controls for game selection and reveal timing
+- Host controls for game selection, reveal timing, and removing players
 - Role visibility rules driven by JSON files
 - Session restore on refresh
 

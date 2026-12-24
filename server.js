@@ -193,6 +193,14 @@ function removePlayerFromRoom(io, room, playerId, sessionId, socketId) {
     room.ownerId = nextOwner.id;
   }
 
+  // The removed player may have been the only one still to confirm a role.
+  if (
+    room.phase === "roles" &&
+    Array.from(room.players.values()).every((item) => item.hasSubmittedRole)
+  ) {
+    room.phase = "ready";
+  }
+
   emitRoomState(io, room);
 }
 
@@ -352,6 +360,31 @@ app.prepare().then(() => {
       resetRoles(room);
       emitRoomState(io, room);
       io.to(room.code).emit("room:reset");
+    });
+
+    socket.on("room:kick", ({ code, playerId }) => {
+      const room = rooms.get(code);
+      if (!room) {
+        emitError(socket, "Room not found");
+        return;
+      }
+      const index = socketIndex.get(socket.id);
+      if (!index || index.playerId !== room.ownerId) {
+        emitError(socket, "Only the host can remove players");
+        return;
+      }
+      if (playerId === room.ownerId) {
+        emitError(socket, "The host can't be removed");
+        return;
+      }
+      const target = room.players.get(playerId);
+      if (!target) {
+        return;
+      }
+      const targetSocket = io.sockets.sockets.get(target.socketId);
+      targetSocket?.leave(room.code);
+      removePlayerFromRoom(io, room, target.id, target.sessionId, target.socketId);
+      targetSocket?.emit("room:kicked");
     });
 
     socket.on("room:leave", () => {
