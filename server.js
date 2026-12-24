@@ -43,7 +43,8 @@ const gameMap = new Map(games.map((game) => [game.id, game]));
 const rooms = new Map();
 const socketIndex = new Map();
 const sessionIndex = new Map();
-const disconnectGraceMs = 60 * 60 * 1000;
+// Phones sleep for the whole game, so seats must outlive a long session.
+const disconnectGraceMs = 6 * 60 * 60 * 1000;
 
 function generateRoomCode() {
   let code = "";
@@ -66,7 +67,16 @@ function createPlayer(name, socketId, sessionId) {
   };
 }
 
-function bindSession(sessionId, code, player, socket) {
+function bindSession(io, sessionId, code, player, socket) {
+  // A waking phone often reconnects before its old socket times out. Forget the
+  // old socket so its late disconnect can't mark this player as gone.
+  if (player.socketId && player.socketId !== socket.id) {
+    socketIndex.delete(player.socketId);
+    io.sockets.sockets.get(player.socketId)?.disconnect(true);
+  }
+  if (player.sessionId !== sessionId) {
+    sessionIndex.delete(player.sessionId);
+  }
   player.socketId = socket.id;
   player.sessionId = sessionId;
   player.connected = true;
@@ -186,6 +196,34 @@ function removePlayerFromRoom(io, room, playerId, sessionId, socketId) {
   emitRoomState(io, room);
 }
 
+function restoreSession(io, socket, sessionId) {
+  if (!sessionId) {
+    return;
+  }
+  const session = sessionIndex.get(sessionId);
+  const room = session && rooms.get(session.code);
+  const player = room && room.players.get(session.playerId);
+  if (!player) {
+    sessionIndex.delete(sessionId);
+    socket.emit("session:expired");
+    return;
+  }
+  bindSession(io, sessionId, room.code, player, socket);
+  socket.join(room.code);
+  socket.emit("room:joined", {
+    playerId: player.id,
+    isOwner: player.id === room.ownerId,
+    code: room.code,
+    sessionId
+  });
+  emitRoomState(io, room);
+  // Sent after room:state, which clears the client's role when the game changes.
+  socket.emit("role:current", { roleId: player.roleId });
+  if (room.phase === "reveal" && player.roleId) {
+    socket.emit("room:reveal", getRevealForPlayer(room, player));
+  }
+}
+
 app.prepare().then(() => {
   const server = http.createServer((req, res) => handle(req, res));
   const io = new Server(server, {
@@ -198,36 +236,13 @@ app.prepare().then(() => {
       log(`[socket] ${socket.id} event ${eventName} payload ${formatPayload(args)}`);
     });
 
-    socket.on("session:restore", ({ sessionId }) => {
-      if (!sessionId) {
-        return;
-      }
-      const session = sessionIndex.get(sessionId);
-      if (!session) {
-        return;
-      }
-      const room = rooms.get(session.code);
-      if (!room) {
-        sessionIndex.delete(sessionId);
-        return;
-      }
-      const player = room.players.get(session.playerId);
-      if (!player) {
-        sessionIndex.delete(sessionId);
-        return;
-      }
-      bindSession(sessionId, room.code, player, socket);
-      socket.join(room.code);
-      socket.emit("room:joined", {
-        playerId: player.id,
-        isOwner: player.id === room.ownerId,
-        code: room.code,
-        sessionId
-      });
-      emitRoomState(io, room);
-      if (room.phase === "reveal" && player.roleId) {
-        const reveal = getRevealForPlayer(room, player);
-        io.to(player.socketId).emit("room:reveal", reveal);
+    // Restore during the handshake so events the client buffered while offline
+    // are handled after the socket is bound to its player.
+    restoreSession(io, socket, socket.handshake.auth?.sessionId);
+
+    socket.on("session:ping", (reply) => {
+      if (typeof reply === "function") {
+        reply();
       }
     });
 
@@ -249,7 +264,7 @@ app.prepare().then(() => {
       };
 
       rooms.set(code, room);
-      bindSession(sessionId, code, player, socket);
+      bindSession(io, sessionId, code, player, socket);
       socket.join(code);
       socket.emit("room:joined", { playerId: player.id, isOwner: true, code, sessionId });
       emitRoomState(io, room);
@@ -268,10 +283,13 @@ app.prepare().then(() => {
         return;
       }
       const normalizedName = normalizeName(name);
-      const nameTaken = Array.from(room.players.values()).some(
+      const existing = Array.from(room.players.values()).find(
         (player) => normalizeName(player.name) === normalizedName
       );
-      if (nameTaken) {
+      // In the lobby no roles are set, so a player who lost their session (for
+      // example by closing the tab) can safely take their seat back by name.
+      const canReclaim = existing && !existing.connected && room.phase === "lobby";
+      if (existing && !canReclaim) {
         emitError(socket, "That name is already taken in this room");
         return;
       }
@@ -279,11 +297,16 @@ app.prepare().then(() => {
         emitError(socket, "Game already started");
         return;
       }
-      const player = createPlayer(name, socket.id, sessionId);
+      const player = existing || createPlayer(name, socket.id, sessionId);
       room.players.set(player.id, player);
-      bindSession(sessionId, code, player, socket);
+      bindSession(io, sessionId, code, player, socket);
       socket.join(code);
-      socket.emit("room:joined", { playerId: player.id, isOwner: false, code, sessionId });
+      socket.emit("room:joined", {
+        playerId: player.id,
+        isOwner: player.id === room.ownerId,
+        code,
+        sessionId
+      });
       emitRoomState(io, room);
     });
 
@@ -439,21 +462,8 @@ app.prepare().then(() => {
         if (player.connected) {
           return;
         }
-        room.players.delete(player.id);
-        sessionIndex.delete(player.sessionId);
-
-        if (room.players.size === 0) {
-          log(`[room] ${room.code} cleaned up (disconnect timeout)`);
-          rooms.delete(room.code);
-          return;
-        }
-
-        if (room.ownerId === player.id) {
-          const nextOwner = room.players.values().next().value;
-          room.ownerId = nextOwner.id;
-        }
-
-        emitRoomState(io, room);
+        log(`[room] ${room.code} removing a player (disconnect timeout)`);
+        removePlayerFromRoom(io, room, player.id, player.sessionId, null);
       }, disconnectGraceMs);
 
       emitRoomState(io, room);

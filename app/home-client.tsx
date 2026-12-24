@@ -70,10 +70,12 @@ export default function HomeClient() {
   const joinNameRef = useRef<HTMLInputElement | null>(null);
   const joinCodeRefs = useRef<Array<HTMLInputElement | null>>([]);
   const previousGameIdRef = useRef<string | null>(null);
+  const inRoomRef = useRef(false);
 
   const joinCodeLength = 4;
 
   const resetLocalRoomState = () => {
+    inRoomRef.current = false;
     setRoom(null);
     setPlayerId(null);
     setIsOwner(false);
@@ -182,13 +184,18 @@ export default function HomeClient() {
   useEffect(() => {
     const storedSessionId = getOrCreateSessionId();
     setSessionId(storedSessionId);
-    const socketInstance = io({ path: "/socket.io" });
+    const socketInstance = io({
+      path: "/socket.io",
+      // Read on every (re)connect, so the server can put us back in our room.
+      auth: (callback) => callback({ sessionId: getOrCreateSessionId() })
+    });
     setSocket(socketInstance);
 
     socketInstance.on("connect", () => setConnected(true));
     socketInstance.on("disconnect", () => setConnected(false));
 
     socketInstance.on("room:joined", (payload) => {
+      inRoomRef.current = true;
       setPlayerId(payload.playerId);
       setIsOwner(payload.isOwner);
       if (payload.sessionId && typeof window !== "undefined") {
@@ -219,6 +226,20 @@ export default function HomeClient() {
       previousGameIdRef.current = state.gameId ?? null;
     });
 
+    socketInstance.on("role:current", (payload: { roleId: string | null }) => {
+      setMyRoleId(payload.roleId);
+      if (payload.roleId) {
+        setSelectedRoleId(payload.roleId);
+      }
+    });
+
+    socketInstance.on("session:expired", () => {
+      if (inRoomRef.current) {
+        resetLocalRoomState();
+        setError("This room has closed. Create or join a new one.");
+      }
+    });
+
     socketInstance.on("room:reveal", (payload: RevealPayload) => {
       setReveal(payload);
     });
@@ -241,12 +262,28 @@ export default function HomeClient() {
       resetLocalRoomState();
     });
 
-    socketInstance.on("connect", () => {
-      const existingSessionId = getOrCreateSessionId();
-      socketInstance.emit("session:restore", { sessionId: existingSessionId });
-    });
+    // After a phone wakes, the socket can look connected while the connection is
+    // dead. Check it straight away instead of waiting for a ping timeout.
+    const handleWake = () => {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+      if (!socketInstance.connected) {
+        socketInstance.connect();
+        return;
+      }
+      socketInstance.timeout(3000).emit("session:ping", (timeoutError: Error | null) => {
+        if (timeoutError) {
+          socketInstance.disconnect().connect();
+        }
+      });
+    };
+    document.addEventListener("visibilitychange", handleWake);
+    window.addEventListener("pageshow", handleWake);
 
     return () => {
+      document.removeEventListener("visibilitychange", handleWake);
+      window.removeEventListener("pageshow", handleWake);
       socketInstance.disconnect();
     };
   }, []);

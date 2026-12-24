@@ -61,6 +61,16 @@ Socket.IO uses sessions. If you scale beyond one replica, enable sticky
 sessions or add a shared adapter (like Redis) to avoid `Session ID unknown`
 errors during long-polling. You can also force WebSocket-only transport.
 
+Rooms live in memory, so a restart or scale-to-zero closes them all. While every
+phone is asleep there is no traffic, so set the minimum replicas to 1:
+
+```
+az containerapp update -n <app> -g <resource-group> --min-replicas 1 --max-replicas 1
+```
+
+Disconnected players keep their seat for 6 hours. If someone closes the tab, they
+can rejoin with the same name and code once the host starts another game.
+
 ## Game Data Format
 
 Games live in [data/games](data/games). Each file defines roles and visibility
