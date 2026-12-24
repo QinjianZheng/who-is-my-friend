@@ -21,6 +21,7 @@
     {
       "id": "merlin",
       "name": "Merlin",
+      "hint": "special good role, sees evil except Mordred",
       "partyId": "good",
       "visibility": [
         {
@@ -44,6 +45,7 @@
     {
       "id": "percival",
       "name": "Percival",
+      "hint": "special good role, sees Merlin and Morgana",
       "partyId": "good",
       "visibility": [
         {
@@ -61,6 +63,7 @@
     {
       "id": "minion",
       "name": "Minion of Mordred",
+      "hint": "basic evil role",
       "partyId": "evil",
       "visibility": [
         {
@@ -84,6 +87,7 @@
     {
       "id": "assassin",
       "name": "Assassin",
+      "hint": "special evil role, can assassinate Merlin",
       "partyId": "evil",
       "visibility": [
         {
@@ -107,6 +111,7 @@
     {
       "id": "morgana",
       "name": "Morgana",
+      "hint": "special evil role, looks like Merlin to Percival",
       "partyId": "evil",
       "visibility": [
         {
@@ -130,6 +135,7 @@
     {
       "id": "mordred",
       "name": "Mordred",
+      "hint": "special evil role, hidden from Merlin",
       "partyId": "evil",
       "visibility": [
         {
@@ -153,6 +159,7 @@
     {
       "id": "oberon",
       "name": "Oberon",
+      "hint": "special evil role, unknown to other evil players",
       "partyId": "evil",
       "visibility": []
     }

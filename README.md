@@ -84,6 +84,9 @@ rules using per-role visibility entries. Example:
 }
 ```
 
+Roles can also set an optional `hint`, shown next to the name in the role picker
+to tell apart roles with similar names.
+
 Supported visibility fields (per role):
 
 - `roleId`: role to reveal.

@@ -7,6 +7,7 @@ import { io, Socket } from "socket.io-client";
 type RoleDefinition = {
   id: string;
   name: string;
+  hint?: string;
   partyId?: string;
   visibility?: {
     roleId: string;
@@ -568,14 +569,14 @@ export default function HomeClient() {
                   </p>
                   <div className="mt-4 flex flex-col gap-3">
                     <select
-                      className="rounded-xl border border-clay bg-white px-3 py-3 text-base"
+                      className="w-full min-w-0 rounded-xl border border-clay bg-white px-3 py-3 text-base"
                       value={selectedRoleId}
                       onChange={(event) => setSelectedRoleId(event.target.value)}
                     >
                       <option value="">Select role</option>
                       {currentGame?.roles.map((role) => (
                         <option key={role.id} value={role.id}>
-                          {role.name}
+                          {role.hint ? `${role.name} (${role.hint})` : role.name}
                         </option>
                       ))}
                     </select>
