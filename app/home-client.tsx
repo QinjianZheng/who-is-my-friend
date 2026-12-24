@@ -559,7 +559,19 @@ export default function HomeClient() {
                       key={player.id}
                       className="rounded-2xl border border-clay/70 bg-sand px-4 py-3"
                     >
-                      <p className="text-sm font-semibold text-ink">{player.name}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-ink">{player.name}</p>
+                        {player.id === room.ownerId ? (
+                          <span className="rounded-full bg-moss px-2 py-0.5 text-xs font-semibold text-white">
+                            Host
+                          </span>
+                        ) : null}
+                        {player.id === playerId ? (
+                          <span className="rounded-full border border-ink/20 bg-white px-2 py-0.5 text-xs font-semibold text-ink">
+                            You
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="text-xs text-ink/60">
                         {player.hasSubmittedRole ? "Role ready" : "Waiting for role"}
                       </p>
